@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/xEstiwen/tlogwatch/internal/sumdbtest"
@@ -97,4 +98,25 @@ func TestRecordsDroppedRecord(t *testing.T) {
 	}
 	_, _, err := collect(t, l, 0, 10)
 	wantVerifyError(t, err, "data tile")
+}
+
+func TestRecordsFetchesEachTileOnce(t *testing.T) {
+	l := sumdbtest.New(t)
+	l.Add(records(0, 3000, "m")...)
+	var mu sync.Mutex
+	seen := map[string]int{}
+	l.Status = func(path string) int {
+		mu.Lock()
+		defer mu.Unlock()
+		seen[path]++
+		return 0
+	}
+	if _, _, err := collect(t, l, 0, 3000); err != nil {
+		t.Fatal(err)
+	}
+	for path, n := range seen {
+		if n > 1 {
+			t.Errorf("%s fetched %d times", path, n)
+		}
+	}
 }

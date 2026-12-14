@@ -76,11 +76,12 @@ type tileReader struct {
 	ctx    context.Context
 	c      *Client
 	err    error
+	cache  map[string][]byte // tlog checks cached tiles again on every use
 	served map[string][]byte
 }
 
 func newTileReader(ctx context.Context, c *Client) *tileReader {
-	return &tileReader{ctx: ctx, c: c, served: map[string][]byte{}}
+	return &tileReader{ctx: ctx, c: c, cache: map[string][]byte{}, served: map[string][]byte{}}
 }
 
 func (r *tileReader) Height() int { return height }
@@ -88,10 +89,14 @@ func (r *tileReader) Height() int { return height }
 func (r *tileReader) ReadTiles(tiles []tlog.Tile) ([][]byte, error) {
 	data := make([][]byte, len(tiles))
 	for i, t := range tiles {
-		b, err := r.c.Get(r.ctx, t.Path())
-		if err != nil {
-			r.err = err
-			return nil, err
+		b, ok := r.cache[t.Path()]
+		if !ok {
+			var err error
+			if b, err = r.c.Get(r.ctx, t.Path()); err != nil {
+				r.err = err
+				return nil, err
+			}
+			r.cache[t.Path()] = b
 		}
 		data[i] = b
 		r.served[t.Path()] = b
