@@ -86,6 +86,9 @@ func run(ctx context.Context, cfg config, stdout, stderr io.Writer) int {
 	if err := follow.Advance(ctx, c, prev, next); err != nil {
 		return fail(err)
 	}
+	if next.Tree.N <= prev.Tree.N {
+		return 0 // nothing new, or an older view of the same log
+	}
 
 	for _, m := range cfg.Modules {
 		if m.Repo == "" {

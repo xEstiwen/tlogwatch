@@ -48,23 +48,26 @@ func Open(msg []byte, v note.Verifier) (Checkpoint, error) {
 	return Checkpoint{Tree: tree, Note: msg}, nil
 }
 
-// Advance proves that next extends prev.
+// Advance proves that prev and next are on one timeline: the smaller tree is
+// a prefix of the larger. Caches in front of sum.golang.org can serve a
+// checkpoint older than one already seen, so next may be the smaller one.
 func Advance(ctx context.Context, c *Client, prev, next Checkpoint) error {
-	switch {
-	case next.Tree.N < prev.Tree.N:
-		return &VerifyError{Reason: "rollback", Err: fmt.Errorf("tree size went from %d to %d", prev.Tree.N, next.Tree.N)}
-	case next.Tree.N == prev.Tree.N:
-		if next.Tree.Hash != prev.Tree.Hash {
-			return &VerifyError{Reason: "fork", Err: fmt.Errorf("two hashes for tree size %d", next.Tree.N)}
+	old, cur := prev.Tree, next.Tree
+	if old.N > cur.N {
+		old, cur = cur, old
+	}
+	if old.N == cur.N {
+		if old.Hash != cur.Hash {
+			return &VerifyError{Reason: "fork", Err: fmt.Errorf("two hashes for tree size %d", cur.N)}
 		}
 		return nil
 	}
 	r := newTileReader(ctx, c)
-	p, err := tlog.ProveTree(next.Tree.N, prev.Tree.N, tlog.TileHashReader(next.Tree, r))
+	p, err := tlog.ProveTree(cur.N, old.N, tlog.TileHashReader(cur, r))
 	if err != nil {
 		return r.check(err)
 	}
-	if err := tlog.CheckTree(p, next.Tree.N, next.Tree.Hash, prev.Tree.N, prev.Tree.Hash); err != nil {
+	if err := tlog.CheckTree(p, cur.N, cur.Hash, old.N, old.Hash); err != nil {
 		return &VerifyError{Reason: "inconsistent", Err: err, Served: r.served}
 	}
 	return nil

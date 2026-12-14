@@ -70,14 +70,25 @@ func TestAdvanceGrowth(t *testing.T) {
 	}
 }
 
-func TestAdvanceRollback(t *testing.T) {
+// A cache in front of the log can serve a checkpoint older than one already
+// seen. That is fine as long as it is on the same timeline.
+func TestAdvanceOlderCheckpoint(t *testing.T) {
 	l := sumdbtest.New(t)
 	l.Add(records(0, 10, "m")...)
 	small := open(t, l, l.Checkpoint())
 	l.Add(records(10, 300, "m")...)
 	large := open(t, l, l.Checkpoint())
-	err := Advance(context.Background(), client(l), large, small)
-	wantVerifyError(t, err, "rollback")
+	if err := Advance(context.Background(), client(l), large, small); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAdvanceOlderFork(t *testing.T) {
+	l := sumdbtest.New(t)
+	l.Add(records(0, 300, "m")...)
+	f := l.ForkAt(5, records(5, 10, "x")...)
+	err := Advance(context.Background(), client(l), open(t, l, l.Checkpoint()), open(t, f, f.Checkpoint()))
+	wantVerifyError(t, err, "inconsistent")
 }
 
 func TestAdvanceForkSameSize(t *testing.T) {

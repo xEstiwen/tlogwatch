@@ -296,3 +296,24 @@ func TestRunOutputErrorKeepsState(t *testing.T) {
 		t.Fatal("state advanced although the report was not written")
 	}
 }
+
+func TestRunOlderCheckpoint(t *testing.T) {
+	h := newHarness(t, "github.com/o/r")
+	old := h.log.Checkpoint()
+	h.log.Add(filler(10, 300)...)
+	h.want(0)
+	before := h.state()
+	h.log.Mutate = func(path string, body []byte) []byte {
+		if path == "latest" {
+			return old
+		}
+		return body
+	}
+	h.want(0)
+	if h.stdout.Len() != 0 {
+		t.Fatalf("output for an older checkpoint: %s", &h.stdout)
+	}
+	if !bytes.Equal(h.state(), before) {
+		t.Fatal("state moved back to an older checkpoint")
+	}
+}
