@@ -6,13 +6,19 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"time"
 )
+
+var gitTimeout = 2 * time.Minute
 
 // GitTags lists tags with git ls-remote.
 type GitTags struct{}
 
 func (GitTags) Tags(ctx context.Context, repo string) (map[string]bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "ls-remote", "--tags", "--", repo)
+	cmd.WaitDelay = time.Second // git's helpers may keep the pipes open
 	cmd.Env = append(cmd.Environ(), "GIT_TERMINAL_PROMPT=0")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
