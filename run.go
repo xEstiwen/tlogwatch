@@ -96,7 +96,9 @@ func run(ctx context.Context, cfg config, stdout, stderr io.Writer) int {
 	err = follow.Records(ctx, c, next, prev.Tree.N, next.Tree.N, func(i int64, rec []byte) error {
 		events, err := w.Record(ctx, i, rec)
 		for _, e := range events {
-			print(stdout, e, cfg.JSON)
+			if err := report(stdout, e, cfg.JSON); err != nil {
+				return err
+			}
 			code = max(code, exitReported)
 			if e.Status == watch.Untagged {
 				code = max(code, exitUntagged)
@@ -113,12 +115,14 @@ func run(ctx context.Context, cfg config, stdout, stderr io.Writer) int {
 	return code
 }
 
-func print(w io.Writer, e watch.Event, asJSON bool) {
+// report prints e. If it cannot, the run must not advance the state, or
+// the version would never be reported.
+func report(w io.Writer, e watch.Event, asJSON bool) error {
 	if !asJSON {
-		fmt.Fprintf(w, "%d %s %s %s\n", e.Index, e.Module, e.Version, e.Status)
-		return
+		_, err := fmt.Fprintf(w, "%d %s %s %s\n", e.Index, e.Module, e.Version, e.Status)
+		return err
 	}
-	json.NewEncoder(w).Encode(struct {
+	return json.NewEncoder(w).Encode(struct {
 		Index   int64        `json:"index"`
 		Module  string       `json:"module"`
 		Version string       `json:"version"`

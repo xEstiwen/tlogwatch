@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -276,5 +277,22 @@ func TestParseFlags(t *testing.T) {
 		if _, err := parseFlags(args, &stderr); err == nil {
 			t.Errorf("parseFlags(%q) succeeded", args)
 		}
+	}
+}
+
+type brokenWriter struct{}
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
+
+func TestRunOutputErrorKeepsState(t *testing.T) {
+	h := newHarness(t, "github.com/o/r")
+	h.want(0)
+	before := h.state()
+	h.log.Add(version("github.com/o/r", "v1.2.0"))
+	if code := run(context.Background(), h.cfg, brokenWriter{}, &h.stderr); code != exitError {
+		t.Fatalf("exit %d, want %d", code, exitError)
+	}
+	if !bytes.Equal(h.state(), before) {
+		t.Fatal("state advanced although the report was not written")
 	}
 }
