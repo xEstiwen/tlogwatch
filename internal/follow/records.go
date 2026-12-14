@@ -14,6 +14,9 @@ func Records(ctx context.Context, c *Client, cp Checkpoint, from, to int64, fn f
 	if from < 0 || from > to || to > cp.Tree.N {
 		return fmt.Errorf("records [%d, %d) outside tree of size %d", from, to, cp.Tree.N)
 	}
+	if from == to {
+		return nil
+	}
 	r := newTileReader(ctx, c)
 	hashes := tlog.TileHashReader(cp.Tree, r)
 	for first := from &^ (1<<height - 1); first < to; first += 1 << height {
