@@ -3,9 +3,9 @@
 package watch
 
 import (
-	"bytes"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"golang.org/x/mod/module"
@@ -39,16 +39,22 @@ func ParseModule(s string) (Module, error) {
 	return m, nil
 }
 
-// ParseRecord returns the module path and version a record is for.
-func ParseRecord(rec []byte) (path, version string, err error) {
-	lines := bytes.Split(bytes.TrimSuffix(rec, []byte("\n")), []byte("\n"))
-	if len(lines) == 2 {
-		f, g := strings.Fields(string(lines[0])), strings.Fields(string(lines[1]))
-		if len(f) == 3 && len(g) == 3 && f[1] != "" && g[0] == f[0] && g[1] == f[1]+"/go.mod" {
-			return f[0], f[1], nil
+// ParseRecord returns the module versions a record names. The go command
+// takes any line that starts with "path version " as a hash for that
+// module version, so every line counts, whatever the rest of the record.
+func ParseRecord(rec []byte) []module.Version {
+	var vs []module.Version
+	for line := range strings.Lines(string(rec)) {
+		f := strings.Fields(line)
+		if len(f) < 2 {
+			continue
+		}
+		v := module.Version{Path: f[0], Version: strings.TrimSuffix(f[1], "/go.mod")}
+		if !slices.Contains(vs, v) {
+			vs = append(vs, v)
 		}
 	}
-	return "", "", fmt.Errorf("malformed record %q", rec)
+	return vs
 }
 
 // A Status says what was found for a version's tag.
@@ -89,32 +95,40 @@ func New(mods []Module, tags Tags) *Watcher {
 	return w
 }
 
-// Record returns the event for rec, or nil if its module is not watched.
-func (w *Watcher) Record(ctx context.Context, index int64, rec []byte) (*Event, error) {
-	path, version, err := ParseRecord(rec)
-	if err != nil {
-		return nil, err
-	}
-	m, ok := w.mods[path]
-	if !ok {
-		return nil, nil
-	}
-	e := &Event{Index: index, Module: path, Version: version, Status: Unchecked}
-	switch {
-	case module.IsPseudoVersion(version):
-		e.Status = Pseudo
-	case m.Repo != "":
-		tags, ok := w.seen[m.Repo]
+// Record returns the events for the watched modules rec names.
+func (w *Watcher) Record(ctx context.Context, index int64, rec []byte) ([]Event, error) {
+	var events []Event
+	for _, v := range ParseRecord(rec) {
+		m, ok := w.mods[v.Path]
 		if !ok {
-			if tags, err = w.tags.Tags(ctx, m.Repo); err != nil {
-				return nil, err
-			}
-			w.seen[m.Repo] = tags
+			continue
 		}
-		e.Status = Untagged
-		if tags[m.TagPrefix+strings.TrimSuffix(version, "+incompatible")] {
-			e.Status = Tagged
+		status, err := w.status(ctx, m, v.Version)
+		if err != nil {
+			return nil, err
 		}
+		events = append(events, Event{Index: index, Module: v.Path, Version: v.Version, Status: status})
 	}
-	return e, nil
+	return events, nil
+}
+
+func (w *Watcher) status(ctx context.Context, m Module, version string) (Status, error) {
+	if module.IsPseudoVersion(version) {
+		return Pseudo, nil
+	}
+	if m.Repo == "" {
+		return Unchecked, nil
+	}
+	tags, ok := w.seen[m.Repo]
+	if !ok {
+		var err error
+		if tags, err = w.tags.Tags(ctx, m.Repo); err != nil {
+			return "", err
+		}
+		w.seen[m.Repo] = tags
+	}
+	if tags[m.TagPrefix+strings.TrimSuffix(version, "+incompatible")] {
+		return Tagged, nil
+	}
+	return Untagged, nil
 }

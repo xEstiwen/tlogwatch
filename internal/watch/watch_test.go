@@ -3,7 +3,10 @@ package watch
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
+
+	"golang.org/x/mod/module"
 )
 
 func TestParseModule(t *testing.T) {
@@ -39,17 +42,20 @@ func rec(path, version string) []byte {
 }
 
 func TestParseRecord(t *testing.T) {
-	path, version, err := ParseRecord(rec("example.com/m", "v1.2.3"))
-	if err != nil || path != "example.com/m" || version != "v1.2.3" {
-		t.Fatalf("got %q %q %v", path, version, err)
+	m := module.Version{Path: "example.com/m", Version: "v1.2.3"}
+	tests := []struct {
+		rec  string
+		want []module.Version
+	}{
+		{string(rec("example.com/m", "v1.2.3")), []module.Version{m}},
+		{"example.com/m v1.2.3 h1:a=\n", []module.Version{m}},
+		{"example.com/m v1.2.3/go.mod h1:b=\n", []module.Version{m}},
+		{"example.com/m v1.2.3 h1:a=\nexample.com/n v1.0.0 h1:b=\n", []module.Version{m, {Path: "example.com/n", Version: "v1.0.0"}}},
+		{"garbage\n", nil},
 	}
-	for _, bad := range []string{
-		"example.com/m v1.2.3 h1:a=\n",
-		"example.com/m v1.2.3 h1:a=\nexample.com/n v1.2.3/go.mod h1:b=\n",
-		"example.com/m h1:a=\nexample.com/m /go.mod h1:b=\n",
-	} {
-		if _, _, err := ParseRecord([]byte(bad)); err == nil {
-			t.Errorf("ParseRecord(%q) succeeded", bad)
+	for _, tt := range tests {
+		if got := ParseRecord([]byte(tt.rec)); !slices.Equal(got, tt.want) {
+			t.Errorf("ParseRecord(%q) = %v, want %v", tt.rec, got, tt.want)
 		}
 	}
 }
@@ -91,17 +97,20 @@ func TestWatcher(t *testing.T) {
 		{rec("golang.org/x/mod", "v0.44.0"), &Event{Module: "golang.org/x/mod", Version: "v0.44.0", Status: Unchecked}},
 		{rec("github.com/o/other", "v1.0.0"), nil},
 		{rec("github.com/o/r/v2", "v2.0.0"), nil},
+		{[]byte("github.com/o/r v1.0.2 h1:a=\n"), &Event{Module: "github.com/o/r", Version: "v1.0.2", Status: Untagged}},
 	}
 	for i, tt := range tests {
 		got, err := w.Record(context.Background(), int64(i), tt.rec)
 		if err != nil {
 			t.Fatal(err)
 		}
+		var want []Event
 		if tt.want != nil {
 			tt.want.Index = int64(i)
+			want = []Event{*tt.want}
 		}
-		if (got == nil) != (tt.want == nil) || got != nil && *got != *tt.want {
-			t.Errorf("record %d: got %+v, want %+v", i, got, tt.want)
+		if !slices.Equal(got, want) {
+			t.Errorf("record %d: got %+v, want %+v", i, got, want)
 		}
 	}
 	if tags.calls["https://github.com/o/r"] != 1 || tags.calls["https://git.example.com/m"] != 1 {
