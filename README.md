@@ -100,6 +100,9 @@ version has already stored its new checkpoint. If the cache is lost, the
 next run starts over from the latest checkpoint and anything published in
 between goes unseen.
 
+This repository watches its own module the same way, in
+[`.github/workflows/watch.yml`](.github/workflows/watch.yml).
+
 ## What it does not do
 
 - Look at versions published before the first run.

@@ -1,0 +1,39 @@
+name: watch
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - uses: actions/cache/restore@v6
+        with:
+          path: tlogwatch.state
+          key: tlogwatch-${{ github.run_id }}
+          restore-keys: tlogwatch-
+      - run: go run . -module github.com/xEstiwen/tlogwatch | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash # pipefail, so tlogwatch's exit code survives tee
+      - uses: actions/cache/save@v6
+        if: always() && hashFiles('tlogwatch.state') != ''
+        with:
+          path: tlogwatch.state
+          key: tlogwatch-${{ github.run_id }}
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: evidence
+          path: tlogwatch.state.evidence
+          if-no-files-found: ignore
