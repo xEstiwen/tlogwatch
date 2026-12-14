@@ -2,6 +2,7 @@
 package sumdbtest
 
 import (
+	"bytes"
 	"crypto/rand"
 	"fmt"
 	"net/http"
@@ -164,12 +165,7 @@ func (l *Log) body(path string) ([]byte, bool) {
 		if end > int64(len(l.records)) {
 			return nil, false
 		}
-		var b []byte
-		for _, rec := range l.records[start:end] {
-			b = append(b, rec...)
-			b = append(b, '\n')
-		}
-		return b, true
+		return bytes.Join(l.records[start:end], []byte("\n")), true
 	}
 	data, err := tlog.ReadTileData(tile, l.hashReader())
 	if err != nil {
