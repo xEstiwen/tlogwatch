@@ -14,7 +14,7 @@ func Records(ctx context.Context, c *Client, cp Checkpoint, from, to int64, fn f
 	if from < 0 || from > to || to > cp.Tree.N {
 		return fmt.Errorf("records [%d, %d) outside tree of size %d", from, to, cp.Tree.N)
 	}
-	r := &tileReader{ctx: ctx, c: c}
+	r := newTileReader(ctx, c)
 	hashes := tlog.TileHashReader(cp.Tree, r)
 	for first := from &^ (1<<height - 1); first < to; first += 1 << height {
 		tile := tlog.Tile{H: height, L: -1, N: first >> height, W: int(min(1<<height, cp.Tree.N-first))}
@@ -22,9 +22,10 @@ func Records(ctx context.Context, c *Client, cp Checkpoint, from, to int64, fn f
 		if err != nil {
 			return err
 		}
+		r.served = map[string][]byte{tile.Path(): data}
 		recs := split(data)
 		if len(recs) != tile.W {
-			return &VerifyError{Reason: "data tile", Err: fmt.Errorf("%s holds %d records, want %d", tile.Path(), len(recs), tile.W)}
+			return &VerifyError{Reason: "data tile", Err: fmt.Errorf("%s holds %d records, want %d", tile.Path(), len(recs), tile.W), Served: r.served}
 		}
 		lo, hi := max(from, first), min(to, first+int64(tile.W))
 		indexes := make([]int64, 0, hi-lo)
@@ -38,7 +39,7 @@ func Records(ctx context.Context, c *Client, cp Checkpoint, from, to int64, fn f
 		for i := lo; i < hi; i++ {
 			rec := recs[i-first]
 			if tlog.RecordHash(rec) != leaves[i-lo] {
-				return &VerifyError{Reason: "record", Err: fmt.Errorf("record %d does not match the tree", i)}
+				return &VerifyError{Reason: "record", Err: fmt.Errorf("record %d does not match the tree", i), Served: r.served}
 			}
 			if err := fn(i, rec); err != nil {
 				return err

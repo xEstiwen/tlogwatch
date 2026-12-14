@@ -79,7 +79,10 @@ func TestRecordsTamperedData(t *testing.T) {
 		return body
 	}
 	_, _, err := collect(t, l, 0, 10)
-	wantVerifyError(t, err, "record")
+	ve := wantVerifyError(t, err, "record")
+	if !bytes.Contains(ve.Served["tile/8/data/000.p/10"], []byte("m7 v1.0.1")) {
+		t.Fatalf("tampered data tile not kept as evidence: %v", ve.Served)
+	}
 }
 
 func TestRecordsDroppedRecord(t *testing.T) {

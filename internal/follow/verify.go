@@ -21,6 +21,8 @@ type Checkpoint struct {
 type VerifyError struct {
 	Reason string
 	Err    error
+	// Served holds what the server sent for the step that failed, by path.
+	Served map[string][]byte
 }
 
 func (e *VerifyError) Error() string {
@@ -57,13 +59,13 @@ func Advance(ctx context.Context, c *Client, prev, next Checkpoint) error {
 		}
 		return nil
 	}
-	r := &tileReader{ctx: ctx, c: c}
+	r := newTileReader(ctx, c)
 	p, err := tlog.ProveTree(next.Tree.N, prev.Tree.N, tlog.TileHashReader(next.Tree, r))
 	if err != nil {
 		return r.check(err)
 	}
 	if err := tlog.CheckTree(p, next.Tree.N, next.Tree.Hash, prev.Tree.N, prev.Tree.Hash); err != nil {
-		return &VerifyError{Reason: "inconsistent", Err: err}
+		return &VerifyError{Reason: "inconsistent", Err: err, Served: r.served}
 	}
 	return nil
 }
@@ -71,9 +73,14 @@ func Advance(ctx context.Context, c *Client, prev, next Checkpoint) error {
 // tileReader serves hash tiles over HTTP. tlog verifies them; fetch errors
 // are kept so that they are not mistaken for verification failures.
 type tileReader struct {
-	ctx context.Context
-	c   *Client
-	err error
+	ctx    context.Context
+	c      *Client
+	err    error
+	served map[string][]byte
+}
+
+func newTileReader(ctx context.Context, c *Client) *tileReader {
+	return &tileReader{ctx: ctx, c: c, served: map[string][]byte{}}
 }
 
 func (r *tileReader) Height() int { return height }
@@ -87,6 +94,7 @@ func (r *tileReader) ReadTiles(tiles []tlog.Tile) ([][]byte, error) {
 			return nil, err
 		}
 		data[i] = b
+		r.served[t.Path()] = b
 	}
 	return data, nil
 }
@@ -99,5 +107,5 @@ func (r *tileReader) check(err error) error {
 	if r.err != nil {
 		return r.err
 	}
-	return &VerifyError{Reason: "tile", Err: err}
+	return &VerifyError{Reason: "tile", Err: err, Served: r.served}
 }

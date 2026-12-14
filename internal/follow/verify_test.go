@@ -47,7 +47,7 @@ func client(l *sumdbtest.Log) *Client {
 	return &Client{URL: srv.URL, HTTP: srv.Client()}
 }
 
-func wantVerifyError(t *testing.T, err error, reason string) {
+func wantVerifyError(t *testing.T, err error, reason string) *VerifyError {
 	t.Helper()
 	var ve *VerifyError
 	if !errors.As(err, &ve) {
@@ -56,6 +56,7 @@ func wantVerifyError(t *testing.T, err error, reason string) {
 	if reason != "" && ve.Reason != reason {
 		t.Fatalf("reason %q, want %q (%v)", ve.Reason, reason, err)
 	}
+	return ve
 }
 
 func TestAdvanceGrowth(t *testing.T) {
@@ -92,7 +93,10 @@ func TestAdvanceForkLarger(t *testing.T) {
 	l.Add(records(0, 10, "m")...)
 	f := l.ForkAt(5, records(5, 300, "x")...)
 	err := Advance(context.Background(), client(f), open(t, l, l.Checkpoint()), open(t, f, f.Checkpoint()))
-	wantVerifyError(t, err, "inconsistent")
+	ve := wantVerifyError(t, err, "inconsistent")
+	if len(ve.Served) == 0 {
+		t.Fatal("no tiles kept as evidence")
+	}
 }
 
 func TestAdvanceTamperedHashTile(t *testing.T) {
@@ -108,7 +112,10 @@ func TestAdvanceTamperedHashTile(t *testing.T) {
 		}
 		return body
 	}
-	wantVerifyError(t, Advance(context.Background(), client(l), old, cp), "")
+	ve := wantVerifyError(t, Advance(context.Background(), client(l), old, cp), "")
+	if len(ve.Served) == 0 {
+		t.Fatal("no tiles kept as evidence")
+	}
 }
 
 func TestOpenBadSignature(t *testing.T) {
